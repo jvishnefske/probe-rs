@@ -13,7 +13,7 @@ libfuzzer-sys = "0.4"
 probe-rs = { path = "../probe-rs", default-features = false }
 probe-rs-debug = { path = "../probe-rs-debug" }
 probe-rs-target = { path = "../probe-rs-target" }
-bincode = { version = "2", features = ["serde"] }
+postcard = { version = "1.0", default-features = false, features = ["use-std"] }
 serde_yaml = "0.9"
 
 # Keep the fuzz crate out of the main workspace.

@@ -3,7 +3,7 @@
 //!
 //! Oracles:
 //! - `Registry::add_target_family_from_yaml` returns `Ok` or `Err`, never panics.
-//! - A family that deserializes survives the same bincode round trip that the
+//! - A family that deserializes survives the same postcard round trip that the
 //!   build script uses to embed the built-in targets: encoding it, decoding it and
 //!   encoding it again yields identical bytes.
 #![no_main]
@@ -25,20 +25,14 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
 
-    let config = bincode::config::standard();
-    let encoded = bincode::serde::encode_to_vec(&family, config)
-        .expect("a parsed ChipFamily must encode with bincode");
-    let (decoded, read): (ChipFamily, usize) = bincode::serde::decode_from_slice(&encoded, config)
-        .expect("an encoded ChipFamily must decode again");
-    assert_eq!(
-        read,
-        encoded.len(),
-        "decoding did not consume the whole encoding"
-    );
-    let reencoded = bincode::serde::encode_to_vec(&decoded, config)
-        .expect("a decoded ChipFamily must encode with bincode");
+    let encoded =
+        postcard::to_stdvec(&family).expect("a parsed ChipFamily must encode with postcard");
+    let decoded: ChipFamily =
+        postcard::from_bytes(&encoded).expect("an encoded ChipFamily must decode again");
+    let reencoded =
+        postcard::to_stdvec(&decoded).expect("a decoded ChipFamily must encode with postcard");
     assert_eq!(
         encoded, reencoded,
-        "ChipFamily bincode round trip is not stable"
+        "ChipFamily postcard round trip is not stable"
     );
 });

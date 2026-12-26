@@ -6,7 +6,7 @@ parsers that read user-supplied files and arguments.
 | Target | Entry point | Oracle |
 | --- | --- | --- |
 | `debug_info` | `probe_rs_debug::DebugInfo::from_raw` (ELF + DWARF of the firmware being debugged) | no panic; address lookups on a parsed image never panic |
-| `target_family_yaml` | `Registry::add_target_family_from_yaml` and `ChipFamily` deserialization (chip description YAML) | no panic; a parsed family survives the bincode round trip that `probe-rs/build.rs` uses to embed the built-in targets, byte for byte |
+| `target_family_yaml` | `Registry::add_target_family_from_yaml` and `ChipFamily` deserialization (chip description YAML) | no panic; a parsed family survives the postcard round trip that `probe-rs/build.rs` uses to embed the built-in targets, byte for byte |
 | `probe_selector` | `DebugProbeSelector::from_str` (`--probe VID:PID[:SERIAL]`) | a parsed selector prints to text that parses back to the same selector |
 
 Seed inputs live in `corpus/<target>/`: small ELF objects with DWARF for Arm, RISC-V and

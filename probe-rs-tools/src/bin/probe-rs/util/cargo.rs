@@ -82,16 +82,14 @@ pub fn build_artifact(work_dir: &Path, args: &[String]) -> Result<Artifact, Arti
 
     for message in messages {
         match message.map_err(ArtifactError::Io)? {
-            Message::CompilerArtifact(artifact) => {
-                if artifact.executable.is_some() {
-                    if target_artifact.is_some() {
-                        // We found multiple binary artifacts,
-                        // so we don't know which one to use.
-                        return Err(ArtifactError::MultipleArtifacts);
-                    }
-
-                    target_artifact = Some(artifact);
+            Message::CompilerArtifact(artifact) if artifact.executable.is_some() => {
+                if target_artifact.is_some() {
+                    // We found multiple binary artifacts,
+                    // so we don't know which one to use.
+                    return Err(ArtifactError::MultipleArtifacts);
                 }
+
+                target_artifact = Some(artifact);
             }
             Message::CompilerMessage(message) => {
                 if let Some(rendered) = message.message.rendered {

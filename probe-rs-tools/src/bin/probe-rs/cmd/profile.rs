@@ -178,7 +178,7 @@ impl ProfileCmd {
 
         let mut v = Vec::from_iter(samples);
         // sort by frequency
-        v.sort_by(|&(_, a), &(_, b)| b.cmp(&a));
+        v.sort_by_key(|&(_, count)| std::cmp::Reverse(count));
 
         println!("Samples {reads}");
 

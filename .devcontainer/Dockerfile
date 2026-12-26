@@ -1,5 +1,5 @@
 # Same toolchain as rust-toolchain.toml.
-FROM rust:1.90.0-bookworm
+FROM rust:1.95.0-bookworm
 
 ARG USERNAME=probe-rs
 ARG USER_UID=1000
