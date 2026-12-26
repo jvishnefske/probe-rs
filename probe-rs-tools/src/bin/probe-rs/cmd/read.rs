@@ -7,7 +7,6 @@ use crate::rpc::client::{CoreInterface, RpcClient};
 use crate::CoreOptions;
 use crate::util::cli;
 use crate::util::common_options::{ProbeOptions, ReadWriteBitWidth, ReadWriteOptions};
-use std::io::Write;
 use std::path::PathBuf;
 
 #[derive(clap::ValueEnum, Clone)]
@@ -112,7 +111,7 @@ impl Cmd {
         let mut running_address = address;
         match format {
             FileFormat::Binary => {
-                std::fs::File::create(path)?.write_all(&data)?;
+                tokio::fs::write(&path, &data).await?;
             }
             FileFormat::Hex => {
                 let mut records = vec![];
@@ -132,7 +131,7 @@ impl Cmd {
                 }
                 records.push(Record::EndOfFile);
                 let hexdata = ihex::create_object_file_representation(&records)?;
-                std::fs::File::create(path)?.write_all(hexdata.as_bytes())?;
+                tokio::fs::write(&path, hexdata.as_bytes()).await?;
             }
         }
         Ok(())

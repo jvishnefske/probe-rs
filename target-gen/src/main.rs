@@ -187,20 +187,23 @@ async fn main() -> Result<()> {
         )?,
         TargetGen::Reformat { yaml_path } => {
             if yaml_path.is_dir() {
-                let entries = std::fs::read_dir(&yaml_path).context(format!(
+                let mut entries = tokio::fs::read_dir(&yaml_path).await.context(format!(
                     "Failed to read directory '{}'.",
                     yaml_path.display()
                 ))?;
 
-                for entry in entries {
-                    let entry = entry.context("Failed to read directory entry.")?;
+                while let Some(entry) = entries
+                    .next_entry()
+                    .await
+                    .context("Failed to read directory entry.")?
+                {
                     let path = entry.path();
                     if path.extension().is_some_and(|ext| ext == "yaml") {
-                        refresh_yaml(&path)?;
+                        refresh_yaml(&path).await?;
                     }
                 }
             } else {
-                refresh_yaml(&yaml_path)?;
+                refresh_yaml(&yaml_path).await?;
             }
         }
     }
@@ -271,7 +274,7 @@ async fn cmd_arm(out_dir: Option<PathBuf>, chip_family: Option<String>, list: bo
     };
 
     if !out_dir.exists() {
-        create_dir(&out_dir).context(format!(
+        tokio::fs::create_dir(&out_dir).await.context(format!(
             "Failed to create output directory '{}'.",
             out_dir.display()
         ))?;
@@ -286,8 +289,9 @@ async fn cmd_arm(out_dir: Option<PathBuf>, chip_family: Option<String>, list: bo
     Ok(())
 }
 
-fn refresh_yaml(yaml_path: &Path) -> Result<()> {
-    let yaml = std::fs::read_to_string(yaml_path)
+async fn refresh_yaml(yaml_path: &Path) -> Result<()> {
+    let yaml = tokio::fs::read_to_string(yaml_path)
+        .await
         .context(format!("Failed to read file '{}'.", yaml_path.display()))?;
 
     let family = serde_yaml::from_str::<ChipFamily>(&yaml)
@@ -295,7 +299,8 @@ fn refresh_yaml(yaml_path: &Path) -> Result<()> {
 
     let yaml = serialize_to_yaml_string(&family)?;
 
-    std::fs::write(yaml_path, yaml)
+    tokio::fs::write(yaml_path, yaml)
+        .await
         .context(format!("Failed to write file '{}'.", yaml_path.display()))?;
 
     Ok(())
@@ -321,4 +326,36 @@ fn save_files(out_dir: &Path, families: &[ChipFamily]) -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FAMILY_YAML: &str = include_str!("../../probe-rs/targets/iMX7ULP.yaml");
+
+    #[tokio::test]
+    async fn refresh_yaml_rewrites_a_loadable_family() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("iMX7ULP.yaml");
+        tokio::fs::write(&path, FAMILY_YAML).await.unwrap();
+
+        refresh_yaml(&path).await.unwrap();
+
+        let refreshed = tokio::fs::read_to_string(&path).await.unwrap();
+        let family: ChipFamily = serde_yaml::from_str(&refreshed).unwrap();
+        let original: ChipFamily = serde_yaml::from_str(FAMILY_YAML).unwrap();
+        assert_eq!(family.name, original.name);
+        assert_eq!(family.variants.len(), original.variants.len());
+    }
+
+    #[tokio::test]
+    async fn refresh_yaml_reports_a_missing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("missing.yaml");
+
+        let error = refresh_yaml(&path).await.unwrap_err();
+
+        assert!(error.to_string().contains("Failed to read file"));
+    }
 }

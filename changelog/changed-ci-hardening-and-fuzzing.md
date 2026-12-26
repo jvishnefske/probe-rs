@@ -1,0 +1,1 @@
+Harden the GitHub workflows (actions pinned to commit SHAs, job-level permissions, checksum-verified tool downloads, inputs and secrets passed through env), run the devcontainer as a non-root user, and add cargo-fuzz targets with a fuzz workflow.

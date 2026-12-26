@@ -6,12 +6,15 @@ on:
     paths:
       - probe-rs/targets/**
 
+# The dispatch authenticates with secrets.PAT; GITHUB_TOKEN needs no access.
+permissions: {}
+
 jobs:
   update:
     runs-on: ubuntu-latest
     steps:
       - name: Repository Dispatch
-        uses: peter-evans/repository-dispatch@v4
+        uses: peter-evans/repository-dispatch@28959ce8df70de7be546dd1250a005dd32156697 # v4.0.1
         with:
           token: ${{ secrets.PAT }}
           repository: probe-rs/webpage

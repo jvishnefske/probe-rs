@@ -1,0 +1,6 @@
+# Labels of the self-hosted and third-party runners used by the workflows.
+self-hosted-runner:
+  labels:
+    - smoke-test
+    - smoke-tester-2
+    - buildjet-2vcpu-ubuntu-2204-arm
