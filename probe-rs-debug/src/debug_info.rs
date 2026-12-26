@@ -40,6 +40,42 @@ pub struct DebugInfo {
     pub(crate) addr2line: Option<addr2line::Loader>,
 }
 
+/// Largest uncompressed size accepted for a single compressed debug section (1 GiB).
+const MAX_UNCOMPRESSED_SECTION_SIZE: u64 = 1 << 30;
+
+/// Largest expansion accepted for a compressed debug section. Deflate cannot expand data by
+/// more than about 1032:1, and real DWARF compresses far less than that with zstd too.
+const MAX_SECTION_COMPRESSION_RATIO: u64 = 1032;
+
+/// Returns the uncompressed contents of `section`, or `None` if they cannot be read.
+///
+/// The uncompressed size of a compressed section comes from the ELF file itself, and the
+/// decompressor allocates all of it up front. A section that claims to expand beyond what its
+/// compressed data could plausibly hold is rejected instead of being allocated, so a malformed
+/// or hostile ELF file cannot make the debugger reserve gigabytes of memory.
+fn uncompressed_section_data<'data>(
+    section: &impl ObjectSection<'data>,
+) -> Option<borrow::Cow<'data, [u8]>> {
+    let compressed = section.compressed_data().ok()?;
+    if compressed.format != object::CompressionFormat::None {
+        let limit = u64::try_from(compressed.data.len())
+            .unwrap_or(u64::MAX)
+            .saturating_mul(MAX_SECTION_COMPRESSION_RATIO)
+            .min(MAX_UNCOMPRESSED_SECTION_SIZE);
+        if compressed.uncompressed_size > limit {
+            tracing::warn!(
+                "Ignoring section {:?}: it claims to decompress from {} to {} bytes, more than the {} bytes allowed",
+                section.name().unwrap_or("<invalid name>"),
+                compressed.data.len(),
+                compressed.uncompressed_size,
+                limit
+            );
+            return None;
+        }
+    }
+    compressed.decompress().ok()
+}
+
 impl DebugInfo {
     /// Read debug info directly from a ELF file.
     pub fn from_file<P: AsRef<Path>>(path: P) -> Result<DebugInfo, DebugError> {
@@ -64,7 +100,7 @@ impl DebugInfo {
         let load_section = |id: gimli::SectionId| -> Result<DwarfReader, gimli::Error> {
             let data = object
                 .section_by_name(id.name())
-                .and_then(|section| section.uncompressed_data().ok())
+                .and_then(|section| uncompressed_section_data(&section))
                 .unwrap_or_else(|| borrow::Cow::Borrowed(&[][..]));
 
             Ok(gimli::read::EndianRcSlice::new(
@@ -256,11 +292,14 @@ impl DebugInfo {
         match parent_variable.variable_node_type {
             VariableNodeType::TypeOffset(header_offset, unit_offset)
             | VariableNodeType::DirectLookup(header_offset, unit_offset) => {
-                let Some(unit_info) = self
-                    .unit_infos
-                    .iter()
-                    .find(|unit_info| unit_info.unit.header.offset() == header_offset.into())
-                else {
+                let Some(unit_info) = self.unit_infos.iter().find(|unit_info| {
+                    unit_info
+                        .unit
+                        .header
+                        .offset()
+                        .to_debug_info_offset(&unit_info.unit)
+                        == Some(header_offset)
+                }) else {
                     return Err(DebugError::Other(
                         "Failed to find unit info for offset lookup.".to_string(),
                     ));
@@ -291,7 +330,7 @@ impl DebugInfo {
 
                     // Only process statics for this unit header.
                     // Navigate the current unit from the header down.
-                    let (_, unit_node) = entries.next_dfs()?.unwrap();
+                    let unit_node = entries.next_dfs()?.unwrap();
                     let unit_offset = unit_node.offset();
 
                     let mut type_tree = unit_info.unit.entries_tree(Some(unit_offset))?;
@@ -939,13 +978,13 @@ impl DebugInfo {
         attribute: gimli::DwAt,
         die: &Die,
         unit_info: &'unit_info UnitInfo,
-    ) -> Option<Die<'debug_info, 'debug_info>>
+    ) -> Option<Die>
     where
         'unit_info: 'debug_info,
     {
-        let attr = die.attr(attribute).ok().flatten()?;
+        let attr = die.attr(attribute)?;
 
-        self.resolve_die_reference_with_unit(&attr, unit_info)
+        self.resolve_die_reference_with_unit(attr, unit_info)
             .ok()
             .map(|(_, die)| die)
     }
@@ -960,7 +999,7 @@ impl DebugInfo {
         &'debug_info self,
         attr: &gimli::Attribute<GimliReader>,
         unit_info: &'unit_info UnitInfo,
-    ) -> Result<(&'debug_info UnitInfo, Die<'debug_info, 'debug_info>), DebugError>
+    ) -> Result<(&'debug_info UnitInfo, Die), DebugError>
     where
         'unit_info: 'debug_info,
     {
@@ -1140,7 +1179,7 @@ pub fn unwind_register(
     // If we do not have unwind info, or there is no register rule, then use UnwindRule::Undefined.
     let register_rule = debug_register
         .dwarf_id
-        .map(|register_position| unwind_info.register(gimli::Register(register_position)))
+        .and_then(|register_position| unwind_info.register(gimli::Register(register_position)))
         .unwrap_or(RegisterRule::Undefined);
 
     unwind_register_using_rule(
@@ -1416,6 +1455,37 @@ fn add_to_address(address: u64, offset: i64, address_size_in_bytes: usize) -> u6
 
 #[cfg(test)]
 mod test {
+    use super::{MAX_UNCOMPRESSED_SECTION_SIZE, uncompressed_section_data};
+    use object::read::{Object, ObjectSection};
+
+    /// An ELF object (found by fuzzing) whose 179-byte compressed `.debug_str` section claims
+    /// to decompress to about 4 GiB.
+    const COMPRESSED_SECTION_BOMB: &[u8] =
+        include_bytes!("../tests/malformed/compressed-section-bomb.o");
+
+    #[test]
+    fn compressed_section_bomb_is_not_allocated() {
+        let object = object::File::parse(COMPRESSED_SECTION_BOMB).unwrap();
+        let section = object.section_by_name(".debug_str").unwrap();
+        let compressed = section.compressed_data().unwrap();
+        assert!(compressed.uncompressed_size > MAX_UNCOMPRESSED_SECTION_SIZE);
+
+        assert!(uncompressed_section_data(&section).is_none());
+
+        // The rest of the file still loads; the oversized section is treated as missing.
+        DebugInfo::from_raw(COMPRESSED_SECTION_BOMB).unwrap();
+    }
+
+    #[test]
+    fn plain_sections_are_returned_unchanged() {
+        let object = object::File::parse(COMPRESSED_SECTION_BOMB).unwrap();
+        let section = object.section_by_name(".debug_info").unwrap();
+
+        let data = uncompressed_section_data(&section).unwrap();
+
+        assert_eq!(&*data, section.data().unwrap());
+    }
+
     use crate::{
         DebugInfo, DebugRegister, DebugRegisters,
         exception_handling::{

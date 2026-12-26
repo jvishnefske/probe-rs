@@ -1,0 +1,1 @@
+Fix two crashes in `DebugInfo::from_raw` found by fuzzing: a compilation unit whose range overflows (fixed by updating gimli to 0.34 and addr2line to 0.27), and a compressed debug section that claims a huge uncompressed size (such sections are now rejected instead of being allocated).

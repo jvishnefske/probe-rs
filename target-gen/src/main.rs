@@ -187,10 +187,9 @@ async fn main() -> Result<()> {
         )?,
         TargetGen::Reformat { yaml_path } => {
             if yaml_path.is_dir() {
-                let mut entries = tokio::fs::read_dir(&yaml_path).await.context(format!(
-                    "Failed to read directory '{}'.",
-                    yaml_path.display()
-                ))?;
+                let mut entries = tokio::fs::read_dir(&yaml_path).await.with_context(|| {
+                    format!("Failed to read directory '{}'.", yaml_path.display())
+                })?;
 
                 while let Some(entry) = entries
                     .next_entry()
@@ -225,17 +224,16 @@ fn cmd_pack(input: &Path, out_dir: &Path) -> Result<()> {
     );
 
     if !out_dir.exists() {
-        create_dir(out_dir).context(format!(
-            "Failed to create output directory '{}'.",
-            out_dir.display()
-        ))?;
+        create_dir(out_dir).with_context(|| {
+            format!("Failed to create output directory '{}'.", out_dir.display())
+        })?;
     }
 
     let mut families = Vec::<ChipFamily>::new();
 
     if input.is_file() {
         generate::visit_file(input, &mut families)
-            .context(format!("Failed to process file {}.", input.display()))?;
+            .with_context(|| format!("Failed to process file {}.", input.display()))?;
     } else {
         // Look for the .pdsc file in the given dir and it's child directories.
         generate::visit_dirs(input, &mut families)
@@ -274,10 +272,9 @@ async fn cmd_arm(out_dir: Option<PathBuf>, chip_family: Option<String>, list: bo
     };
 
     if !out_dir.exists() {
-        tokio::fs::create_dir(&out_dir).await.context(format!(
-            "Failed to create output directory '{}'.",
-            out_dir.display()
-        ))?;
+        tokio::fs::create_dir(&out_dir).await.with_context(|| {
+            format!("Failed to create output directory '{}'.", out_dir.display())
+        })?;
     }
 
     let mut families = Vec::<ChipFamily>::new();
@@ -292,16 +289,16 @@ async fn cmd_arm(out_dir: Option<PathBuf>, chip_family: Option<String>, list: bo
 async fn refresh_yaml(yaml_path: &Path) -> Result<()> {
     let yaml = tokio::fs::read_to_string(yaml_path)
         .await
-        .context(format!("Failed to read file '{}'.", yaml_path.display()))?;
+        .with_context(|| format!("Failed to read file '{}'.", yaml_path.display()))?;
 
     let family = serde_yaml::from_str::<ChipFamily>(&yaml)
-        .context(format!("Failed to parse file '{}'.", yaml_path.display()))?;
+        .with_context(|| format!("Failed to parse file '{}'.", yaml_path.display()))?;
 
     let yaml = serialize_to_yaml_string(&family)?;
 
     tokio::fs::write(yaml_path, yaml)
         .await
-        .context(format!("Failed to write file '{}'.", yaml_path.display()))?;
+        .with_context(|| format!("Failed to write file '{}'.", yaml_path.display()))?;
 
     Ok(())
 }
@@ -314,7 +311,7 @@ fn save_files(out_dir: &Path, families: &[ChipFamily]) -> Result<()> {
 
         let yaml = serialize_to_yaml_string(family)?;
         std::fs::write(&path, yaml)
-            .context(format!("Failed to create file '{}'.", path.display()))?;
+            .with_context(|| format!("Failed to create file '{}'.", path.display()))?;
 
         generated_files.push(path);
     }
