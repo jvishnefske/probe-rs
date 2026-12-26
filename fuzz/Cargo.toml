@@ -1,0 +1,41 @@
+[package]
+name = "probe-rs-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+probe-rs = { path = "../probe-rs", default-features = false }
+probe-rs-debug = { path = "../probe-rs-debug" }
+probe-rs-target = { path = "../probe-rs-target" }
+postcard = { version = "1.0", default-features = false, features = ["use-std"] }
+serde_yaml = "0.9"
+
+# Keep the fuzz crate out of the main workspace.
+[workspace]
+
+[[bin]]
+name = "debug_info"
+path = "fuzz_targets/debug_info.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "target_family_yaml"
+path = "fuzz_targets/target_family_yaml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "probe_selector"
+path = "fuzz_targets/probe_selector.rs"
+test = false
+doc = false
+bench = false

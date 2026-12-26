@@ -12,8 +12,8 @@ use probe_rs::probe::list::Lister;
 use probe_rs::rtt::ScanRegion;
 use probe_rs::{Session, probe::DebugProbeSelector};
 use std::ffi::OsString;
+use std::thread;
 use std::time::Instant;
-use std::{fs, thread};
 use std::{
     io::Write,
     panic,
@@ -141,7 +141,7 @@ async fn main_try(args: &[OsString], offset: UtcOffset) -> Result<()> {
 
     // Make sure we load the config given in the cli parameters.
     for cdp in &config.general.chip_descriptions {
-        let file = std::fs::read_to_string(Path::new(cdp))?;
+        let file = tokio::fs::read_to_string(Path::new(cdp)).await?;
         registry
             .add_target_family_from_yaml(&file)
             .with_context(|| format!("failed to load the chip description from {cdp}"))?;
@@ -261,7 +261,7 @@ async fn main_try(args: &[OsString], offset: UtcOffset) -> Result<()> {
 
     let format = FormatKind::from(FormatOptions::default().to_format_kind(session.target()));
     let elf = if matches!(format, FormatKind::Elf | FormatKind::Idf) {
-        Some(fs::read(&path)?)
+        Some(tokio::fs::read(&path).await?)
     } else {
         None
     };

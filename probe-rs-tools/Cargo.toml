@@ -42,7 +42,7 @@ probe-rs-mi = { workspace = true }
 itertools = "0.14"
 
 # CLI-only
-addr2line = "0.25"
+addr2line = "0.27"
 bytesize = "2"
 capstone = "0.13"
 cargo_metadata = "0.23"
@@ -97,7 +97,7 @@ parking_lot = "0.12.2"
 cargo-config2 = "0.1.26"
 clap_complete = "4.5.2"
 regex = "1.10.4"
-zip = { version = "5.0.0", default-features = false, features = [
+zip = { version = "9.0.0", default-features = false, features = [
     "deflate",
     "time",
 ] }

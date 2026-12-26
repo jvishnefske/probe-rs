@@ -1,0 +1,1 @@
+Update dependencies with RustSec advisories to patched releases (anyhow, bytes, espflash 4.7 / object 0.40, rustls, rustls-webpki, serde_json, time, tokio, url, webpki-roots, zip 9, zstd), replace the unmaintained bincode with postcard for the embedded built-in targets, and move the toolchain to Rust 1.95.0. `cargo deny check` passes with no ignored advisories.

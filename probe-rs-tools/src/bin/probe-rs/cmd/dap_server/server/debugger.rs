@@ -191,15 +191,15 @@ impl Debugger {
             | "variables"
             | "readMemory"
             | "writeMemory"
-            | "disassemble" => {
-                if new_status == CoreStatus::Sleeping {
-                    match target_core.core.halt(Duration::from_millis(100)) {
-                        Ok(_) => unhalt_me = true,
-                        Err(error) => {
-                            let err = DebuggerError::from(error);
-                            debug_adapter.send_response::<()>(&request, Err(&err))?;
-                            return Err(err);
-                        }
+            | "disassemble"
+                if new_status == CoreStatus::Sleeping =>
+            {
+                match target_core.core.halt(Duration::from_millis(100)) {
+                    Ok(_) => unhalt_me = true,
+                    Err(error) => {
+                        let err = DebuggerError::from(error);
+                        debug_adapter.send_response::<()>(&request, Err(&err))?;
+                        return Err(err);
                     }
                 }
             }

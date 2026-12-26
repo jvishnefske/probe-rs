@@ -10,6 +10,9 @@ name: Run smoke test
 env:
   CARGO_INCREMENTAL: 0
 
+permissions:
+  contents: read
+
 # Cancel any currently running workflows from the same PR, branch, or
 # tag when a new workflow is triggered.
 #
@@ -24,23 +27,23 @@ jobs:
 
     steps:
       - name: Checkout sources
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Install target for cross-compilation
         run: rustup target add aarch64-unknown-linux-gnu
 
       - name: Install cross
-        uses: taiki-e/install-action@v2.62.59
+        uses: taiki-e/install-action@b4b80945859e8ef89a9732a0f46499a443b196fe # v2.62.59
         with:
           tool: cross
 
       - name: Cache Dependencies
-        uses: Swatinem/rust-cache@v2.8.2
+        uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
 
       - name: Build smoke-tester
         run: cross build --release --target aarch64-unknown-linux-gnu -p smoke_tester
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: smoke_tester
           path: target/aarch64-unknown-linux-gnu/release/smoke_tester
@@ -48,7 +51,7 @@ jobs:
       - name: Build probe-rs
         run: cross build --release --target aarch64-unknown-linux-gnu -p probe-rs-tools --features remote
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: probe-rs
           path: target/aarch64-unknown-linux-gnu/release/probe-rs
@@ -62,14 +65,14 @@ jobs:
     needs: build
 
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
         with:
           name: smoke_tester
 
       - name: Run smoke-tester
         run: |
           chmod +x smoke_tester
-          ./smoke_tester test --dut-definitions $SMOKE_TESTER_CONFIG --markdown-summary $GITHUB_STEP_SUMMARY
+          ./smoke_tester test --dut-definitions "$SMOKE_TESTER_CONFIG" --markdown-summary "$GITHUB_STEP_SUMMARY"
 
   embedded-test:
     runs-on: ["self-hosted", "linux", "ARM64", "${{ matrix.runner }}"]
@@ -80,7 +83,7 @@ jobs:
     needs: build
 
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
         with:
           name: probe-rs
 
@@ -88,5 +91,7 @@ jobs:
         run: |
           chmod +x probe-rs
           if [ -n "$EMBEDDED_TEST_RUNNER" ]; then
-            . $EMBEDDED_TEST_RUNNER
+            # The runner script is provided by the self-hosted runner's environment.
+            # shellcheck source=/dev/null
+            . "$EMBEDDED_TEST_RUNNER"
           fi

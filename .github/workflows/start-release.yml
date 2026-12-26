@@ -7,6 +7,8 @@ on:
         required: true
         type: string
 
+permissions: {}
+
 jobs:
   make-release-pr:
     permissions:
@@ -15,17 +17,26 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     env:
-      BRANCH_NAME: create-release/${{ inputs.version }}
+      # The version is user input: it only ever reaches the shell through this
+      # environment variable, and is validated before anything uses it.
+      VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/checkout@v5
+      - name: Validate version
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$VERSION' is not a release version (expected MAJOR.MINOR.PATCH[-PRE])"
+            exit 1
+          fi
+          echo "BRANCH_NAME=create-release/$VERSION" >> "$GITHUB_ENV"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           # The custom token is needed so that this workflow can trigger
           # another workflow. By default, pushing tags from inside a workflow
           # does not trigger other workflows, but using a custom PAT it does.
           token: ${{ secrets.GH_PAT }}
-      - uses: chainguard-dev/actions/setup-gitsign@main
+      - uses: chainguard-dev/actions/setup-gitsign@eb10cf748eddaeeef43f501a721d60a34ab90e1a # v1.8.7
       - name: Install cargo-release
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-release,cargo-semver-checks
       - name: Install libudev (linux)
@@ -34,8 +45,8 @@ jobs:
           sudo apt install -y libudev-dev
       - name: Install SSH
         run: |
-          apt-get update -y && apt-get install openssh-client -y
-          eval $(ssh-agent -s -a $SSH_AUTH_SOCK)
+          sudo apt-get update -y && sudo apt-get install openssh-client -y
+          eval "$(ssh-agent -s -a "$SSH_AUTH_SOCK")"
           echo "$SSH_SIGNING_KEY" | tr -d '\r' | ssh-add -
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
@@ -54,18 +65,18 @@ jobs:
 
       - name: Create branch
         run: |
-          git checkout -b ${BRANCH_NAME}
+          git checkout -b "$BRANCH_NAME"
 
       - name: Update changelog
         run: |
-          cargo xtask assemble-changelog --commit ${{ inputs.version }}
+          cargo xtask assemble-changelog --commit "$VERSION"
         env:
           SSH_AUTH_SOCK: /tmp/ssh_agent.sock
           GH_TOKEN: ${{ secrets.GH_PAT }}
 
       - name: Bump versions
         run: |
-          cargo release version ${{ inputs.version }} --exclude probe-rs-mi --execute --verbose --no-confirm --allow-branch ${BRANCH_NAME}
+          cargo release version "$VERSION" --exclude probe-rs-mi --execute --verbose --no-confirm --allow-branch "$BRANCH_NAME"
           cargo release replace --execute --verbose --no-confirm
           cargo release hook --execute --verbose --no-confirm
           cargo release commit --execute --verbose --no-confirm --sign-commit
@@ -78,21 +89,21 @@ jobs:
 
       - name: Push branch
         run: |
-          git push origin ${BRANCH_NAME}
+          git push origin "$BRANCH_NAME"
 
       - name: create pull request
         run: |
           # PR patch version releases against the corresponding release/$version branch
           # and all other versions against master
-          IFS='.' read -ra version <<< "${{ inputs.version }}"
-          if [[ "${version[2]}" == "0" ]]
+          IFS='.' read -ra version_parts <<< "$VERSION"
+          if [[ "${version_parts[2]}" == "0" ]]
           then
             branch="master"
           else
-            branch="release/${version[0]}.${version[1]}"
+            branch="release/${version_parts[0]}.${version_parts[1]}"
           fi
-          gh pr create -B $branch -H "${BRANCH_NAME}"\
-            --title "Release ${{ inputs.version }}"\
+          gh pr create -B "$branch" -H "$BRANCH_NAME"\
+            --title "Release $VERSION"\
             --label "release"\
             --label "changelog:skip"\
             --body "Released packages are:

@@ -7,8 +7,8 @@ on:
     types: [closed]
   workflow_dispatch:
 
-permissions:
-  contents: write
+# Nothing is granted at workflow level; the job asks for what it needs.
+permissions: {}
 
 name: Release on crates.io
 
@@ -17,10 +17,12 @@ jobs:
     name: Release
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.merged == true && contains(github.event.pull_request.labels.*.name, 'release'))
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout sources
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0 # This is a workaround for cargo-release, see https://github.com/crate-ci/cargo-release/issues/625
           # We need to manually set a token here to ensure that we can trigger the `cargo dist` workflow.
@@ -35,16 +37,25 @@ jobs:
           sudo apt update
           sudo apt install -y libudev-dev
 
-      - uses: chainguard-dev/actions/setup-gitsign@main
+      - uses: chainguard-dev/actions/setup-gitsign@eb10cf748eddaeeef43f501a721d60a34ab90e1a # v1.8.7
 
       - name: install cargo-release
+        env:
+          CARGO_RELEASE_VERSION: "0.24.8"
+          CARGO_RELEASE_SHA256: "a5deefdeb21974d971c01dc4f797fc1e44212a966b3f829410a0f3587371af3e"
         run: |
-          curl -LsSf https://github.com/crate-ci/cargo-release/releases/download/v0.24.8/cargo-release-v0.24.8-x86_64-unknown-linux-gnu.tar.gz | tar xzf - -C ${CARGO_HOME:-~/.cargo}/bin
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/cargo-release.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$archive" \
+            "https://github.com/crate-ci/cargo-release/releases/download/v${CARGO_RELEASE_VERSION}/cargo-release-v${CARGO_RELEASE_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          # Only unpack the release once its checksum matches the pinned value.
+          echo "${CARGO_RELEASE_SHA256}  ${archive}" | sha256sum --check --strict -
+          tar -xzf "$archive" -C "${CARGO_HOME:-$HOME/.cargo}/bin" ./cargo-release
 
       - name: Install SSH
         run: |
           sudo apt-get update -y && sudo apt-get install openssh-client -y
-          eval $(ssh-agent -s -a $SSH_AUTH_SOCK)
+          eval "$(ssh-agent -s -a "$SSH_AUTH_SOCK")"
           echo "$SSH_SIGNING_KEY" | tr -d '\r' | ssh-add -
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
@@ -63,25 +74,23 @@ jobs:
         id: crate_version
         run: |
           VERSION=$(cargo pkgid -p probe-rs | cut -d# -f2 | cut -d: -f2)
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
         # The tag prefix is set to an empty string, so that the tag is just the version number, and doesn't contain the crate name.
       - name: release to crates.io
         run: |
           # Checkout appropriate branch based on trigger type
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             # For PR merge, checkout the PR's target branch
-            echo "Checking out PR target branch: ${{ github.event.pull_request.base.ref }}"
-            git checkout ${{ github.event.pull_request.base.ref }}
+            echo "Checking out PR target branch: $BASE_REF"
+            git checkout "$BASE_REF"
           else
             # For workflow_dispatch, stay on current branch (let user choose)
             echo "Running on current branch: $(git branch --show-current)"
           fi
 
-          echo "::group::Setup auth for crates.io"
-          cargo login ${{ secrets.CARGO_REGISTRY_TOKEN }}
-          echo "::endgroup::"
-
+          # cargo reads the crates.io token from CARGO_REGISTRY_TOKEN (set below),
+          # so the secret never appears on a command line.
           echo "::group::Publishing on crates.io using 'cargo release publish'"
           cargo release publish --no-confirm --execute
           echo "::endgroup::"
@@ -99,3 +108,5 @@ jobs:
           echo "::endgroup::"
         env:
           SSH_AUTH_SOCK: /tmp/ssh_agent.sock
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
